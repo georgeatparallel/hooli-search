@@ -1442,7 +1442,7 @@ function renderModelOptions(models, defaultModel) {
   const groups = [];
   for (const [provider, list] of byProvider.entries()) {
     const opts = list
-      .map((m) => `<option value="${escapeHtml(m.id)}"${m.id === defaultModel ? " selected" : ""}>${escapeHtml(m.model)}</option>`)
+      .map((m) => `<option value="${escapeHtml(m.id)}"${m.id === defaultModel ? " selected" : ""}>${escapeHtml(m.label || m.model)}</option>`)
       .join("");
     groups.push(`<optgroup label="${escapeHtml(provider)}">${opts}</optgroup>`);
   }
@@ -1573,7 +1573,7 @@ ${aiFooter}`;
           for (const m of list) {
             const opt = document.createElement("option");
             opt.value = m.id;
-            opt.textContent = m.model;
+            opt.textContent = m.label || m.model;
             og.appendChild(opt);
           }
           modelSelect.appendChild(og);

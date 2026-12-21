@@ -11,6 +11,12 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MCP_TOOLS_EXT = path.join(HERE, "pi-mcp-tools.ts");
+const ULTRAFAST_MODEL = (process.env.HOOLI_ULTRAFAST_MODEL || "").trim();
+const ULTRAFAST_ID = ULTRAFAST_MODEL ? ULTRAFAST_MODEL + ":ultrafast" : null;
+const SERVICE_TIER_EXT = path.join(
+  process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi/agent"),
+  "npm/node_modules/pi-service-tier/service-tier.ts",
+);
 const MODELS_TTL_MS = 5 * 60 * 1000;
 let modelsCache = null;
 
@@ -86,6 +92,15 @@ export async function listModels({ refresh = false } = {}) {
   });
 
   const models = parseListModelsOutput(stdout);
+  const index = models.findIndex((m) => m.id === ULTRAFAST_MODEL && m.provider === "openai-codex");
+  if (index !== -1 && fs.existsSync(SERVICE_TIER_EXT)) {
+    const base = models[index];
+    models.splice(index + 1, 0, {
+      ...base,
+      id: ULTRAFAST_ID,
+      label: base.label + " (Ultrafast)",
+    });
+  }
   modelsCache = { models, expiresAt: Date.now() + MODELS_TTL_MS };
   return models;
 }
@@ -133,10 +148,11 @@ export function streamTurn({
 }) {
   const piBin = resolvePiBin();
   const activeEngine = "parallel";
+  const ultrafast = model === ULTRAFAST_ID;
   const args = [
     "--mode", "json",
     "-p",
-    "--model", model,
+    "--model", ultrafast ? ULTRAFAST_MODEL : model,
     "--thinking", "off",
     enableTools ? "--no-builtin-tools" : "--no-tools",
     "--no-extensions",
@@ -147,6 +163,13 @@ export function streamTurn({
     "--no-mcp",
     "--no-session",
   ];
+  if (ultrafast) {
+    if (!fs.existsSync(SERVICE_TIER_EXT)) {
+      onError?.("Pi's service-tier extension is missing. Reload models and choose another model.");
+      return;
+    }
+    args.push("-e", SERVICE_TIER_EXT, "--service-tier=openai-codex:ultrafast");
+  }
   if (enableTools && fs.existsSync(MCP_TOOLS_EXT)) {
     args.push("-e", MCP_TOOLS_EXT);
   }

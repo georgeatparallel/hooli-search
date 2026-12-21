@@ -81,6 +81,7 @@ Install the `.otf` files into `~/Library/Fonts/` (macOS) **or** drop them into t
   ```bash
   HOOLI_AI_MODEL="google-vertex/gemini-3.5-flash-lite" node server.mjs
   ```
+- To add a separate **Ultrafast** choice for an eligible Codex model, install [pi-service-tier](https://github.com/mavam/pi-service-tier) with `pi install npm:pi-service-tier` and set `HOOLI_ULTRAFAST_MODEL` to its full `openai-codex/<model-id>` when starting Hooli. The picker saves your choice for AI Mode and AI Overviews in this browser. [Availability and usage](https://learn.chatgpt.com/docs/agent-configuration/speed) depend on your plan.
 - Override the Pi binary path with `HOOLI_PI_BIN`, port with `AI_SEARCH_BROWSER_PORT`, or HTTPS port with `HOOLI_HTTPS_PORT`.
 - Add alternative AI harnesses by implementing `{ name, listModels, pickDefaultModel, streamTurn }` under `harnesses/` and registering it in `harnesses/index.mjs` (`HOOLI_HARNESS=<name>`).
 
