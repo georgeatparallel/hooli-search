@@ -667,7 +667,7 @@ async function handleAiChat(req, res) {
       engine: requestedEngine,
       enableTools,
       attachments: attachmentFiles,
-      serverUrl: `http://${HOST}:${PORT}`,
+      serverUrl: HAS_TLS ? `http://${HOST}` : `http://${HOST}:${PORT}`,
       internalToken: INTERNAL_TOKEN,
       systemPrompt,
       prompt,

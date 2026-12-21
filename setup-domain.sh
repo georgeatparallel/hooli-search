@@ -87,6 +87,7 @@ echo "Trusted Hooli Local Root CA in macOS System Keychain"
 cat > "${ANCHOR_FILE}" <<EOF
 rdr pass on lo0 inet proto tcp from any to 127.0.0.1 port 80 -> 127.0.0.1 port ${PORT}
 rdr pass on lo0 inet proto tcp from any to 127.0.0.1 port 443 -> 127.0.0.1 port ${HTTPS_PORT}
+rdr pass on lo0 inet proto tcp from 127.0.0.1 to 127.0.0.1 port ${PORT} -> 127.0.0.1 port ${PORT}
 EOF
 chmod 644 "${ANCHOR_FILE}"
 
