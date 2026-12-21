@@ -4,6 +4,8 @@ Lightweight, zero-dependency local search engine and AI Mode for any browser, po
 
 Runs on loopback (`127.0.0.1`) with ~36 MB RAM, zero `node_modules`, zero API keys, zero cookies, and zero disk query logs.
 
+![Hooli Search preview](assets/preview.png)
+
 ## Features
 
 - **Anonymous Parallel MCP** (`https://mcp.parallel.ai/mcp`): cookie-free (`credentials: "omit"`), fresh `Mcp-Session-Id` per call, never reads `PARALLEL_API_KEY` or `~/.parallel`.
