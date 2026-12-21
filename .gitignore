@@ -1,0 +1,9 @@
+.DS_Store
+*.log
+*.err
+node_modules/
+certs/
+fonts/*.otf
+fonts/*.ttf
+fonts/*.woff
+fonts/*.woff2
