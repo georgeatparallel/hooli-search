@@ -1,8 +1,6 @@
-// Unauthenticated, cookie-free MCP client for Parallel.
-// Hard privacy invariants:
-//   - Never reads PARALLEL_API_KEY, ~/.parallel, or any local credentials.
-//   - Never sends Authorization, x-api-key, or Cookie headers.
-//   - Requests a fresh Mcp-Session-Id per tool call so queries are not linked into a session.
+// Anonymous unless the local server supplies an explicit browser session.
+// Never reads API keys or forwards browser cookies. Each tool gets a fresh MCP session.
+import { resource } from "./parallel-auth.mjs";
 
 const PARALLEL_MCP_URL = "https://mcp.parallel.ai/mcp";
 const PROTOCOL_VERSION = "2025-03-26";
@@ -55,12 +53,22 @@ function parseMcpResponseBody(rawText, contentType = "") {
   return lastPayload;
 }
 
-async function callAnonymousMcpTool(endpointUrl, toolName, args, timeoutMs = DEFAULT_TIMEOUT_MS) {
+async function callMcpTool(account, toolName, args, timeoutMs = DEFAULT_TIMEOUT_MS) {
   const startedAt = performance.now();
+  const endpointUrl = account ? resource : PARALLEL_MCP_URL;
+  const headers = { ...BASE_HEADERS };
+  if (account) {
+    headers.Authorization = "Bearer " + await account.accessToken();
+    if (toolName === "image_search") {
+      headers["x-parallel-mcp-config"] = JSON.stringify({
+        image_search: { override: { advanced_settings: { max_results: 20 } } },
+      });
+    }
+  }
 
   const initResp = await fetch(endpointUrl, {
     method: "POST",
-    headers: BASE_HEADERS,
+    headers,
     credentials: "omit",
     redirect: "error",
     signal: AbortSignal.timeout(timeoutMs),
@@ -77,6 +85,7 @@ async function callAnonymousMcpTool(endpointUrl, toolName, args, timeoutMs = DEF
   });
 
   if (!initResp.ok) {
+    if (account) throw new Error("Parallel connection failed (" + initResp.status + "). Check your sign-in.");
     const snippet = (await initResp.text().catch(() => "")).slice(0, 200);
     throw new Error(`MCP initialize failed (${initResp.status})${snippet ? `: ${snippet}` : ""}`);
   }
@@ -85,8 +94,8 @@ async function callAnonymousMcpTool(endpointUrl, toolName, args, timeoutMs = DEF
   await initResp.text().catch(() => {});
 
   const callHeaders = sessionId
-    ? { ...BASE_HEADERS, "Mcp-Session-Id": sessionId }
-    : BASE_HEADERS;
+    ? { ...headers, "Mcp-Session-Id": sessionId }
+    : headers;
 
   const callResp = await fetch(endpointUrl, {
     method: "POST",
@@ -107,6 +116,7 @@ async function callAnonymousMcpTool(endpointUrl, toolName, args, timeoutMs = DEF
 
   const bodyText = await callResp.text();
   if (!callResp.ok) {
+    if (account) throw new Error("Parallel request failed (" + callResp.status + "). Check account access and usage.");
     throw new Error(`MCP tool ${toolName} failed (${callResp.status}): ${bodyText.slice(0, 240)}`);
   }
 
@@ -173,7 +183,7 @@ export function normalizeUrlKey(rawUrl) {
   }
 }
 
-export async function searchParallel(query, { excludeDomains = [], page = 1 } = {}) {
+export async function searchParallel(query, { excludeDomains = [], page = 1, account } = {}) {
   const baseQueries = buildParallelQueries(query);
   const trimmed = query.trim();
   const excluded = excludeDomains.slice(0, 12);
@@ -184,7 +194,7 @@ export async function searchParallel(query, { excludeDomains = [], page = 1 } = 
     ? [baseQueries[0], `${baseQueries[0]} overview`]
     : (baseQueries.length ? baseQueries : [trimmed]);
 
-  const { text, elapsedMs } = await callAnonymousMcpTool(PARALLEL_MCP_URL, "web_search", {
+  const { text, elapsedMs } = await callMcpTool(account, "web_search", {
     objective,
     search_queries: searchQueries,
   });
@@ -208,18 +218,29 @@ export async function searchParallel(query, { excludeDomains = [], page = 1 } = 
   };
 }
 
-export async function searchParallelImages(query, { excludeDomains = [], page = 1 } = {}) {
+export async function searchParallelImages(query, { excludeDomains = [], page = 1, account } = {}) {
   const baseQueries = buildParallelQueries(query);
   const trimmed = query.trim();
-  const excluded = excludeDomains.slice(0, 12);
+  const siteRestricted = /(?:^|\s)-?site:/i.test(trimmed);
+  const excluded = siteRestricted ? [] : excludeDomains.slice(-12);
   const objective = excluded.length
     ? `Find different images of ${trimmed} (page ${page}), preferring new sources and excluding ${excluded.join(", ")}.`
     : trimmed;
-  const searchQueries = excluded.length && baseQueries.length === 1
-    ? [baseQueries[0], `${baseQueries[0]} photo`]
-    : (baseQueries.length ? baseQueries : [trimmed]);
+  const queries = baseQueries.length ? baseQueries : [trimmed];
+  // Anonymous image search applies a source filter only if every query includes it.
+  const searchQueries = queries.map((q) => (q.includes(" ") ? q : q + " images").slice(0, 200));
+  if (page > 1 && searchQueries.length === 1 && !siteRestricted) {
+    const suffix = ["photos", "pictures", "photography", "images"][page - 2];
+    const alternate = queries[0] + " " + suffix;
+    if (suffix && alternate.length <= 200 && alternate !== searchQueries[0]) searchQueries.push(alternate);
+  }
+  for (const host of excluded) {
+    const filter = "-site:" + host;
+    if (searchQueries.some((q) => q.length + filter.length + 1 > 200)) break;
+    for (let i = 0; i < searchQueries.length; i++) searchQueries[i] += " " + filter;
+  }
 
-  const { text, elapsedMs } = await callAnonymousMcpTool(PARALLEL_MCP_URL, "image_search", {
+  const { text, elapsedMs } = await callMcpTool(account, "image_search", {
     objective,
     search_queries: searchQueries,
     mode: "fast",
@@ -245,7 +266,7 @@ export async function searchParallelImages(query, { excludeDomains = [], page = 
   };
 }
 
-export async function fetchParallel(url, { objective = null, fullContent = false } = {}) {
+export async function fetchParallel(url, { objective = null, fullContent = false, account } = {}) {
   const args = {
     urls: [url],
     full_content: Boolean(fullContent),
@@ -255,7 +276,7 @@ export async function fetchParallel(url, { objective = null, fullContent = false
     args.objective = objective.trim().slice(0, 200);
   }
 
-  const { text, elapsedMs } = await callAnonymousMcpTool(PARALLEL_MCP_URL, "web_fetch", args, 30_000);
+  const { text, elapsedMs } = await callMcpTool(account, "web_fetch", args, 30_000);
   const parsed = JSON.parse(text);
   const item = (parsed.results || [])[0];
   if (!item) {

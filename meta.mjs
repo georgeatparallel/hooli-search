@@ -94,6 +94,10 @@ export function fallbackSiteName(rawUrl) {
   try {
     const host = new URL(rawUrl).hostname.replace(/^www\./, "");
     const parts = host.split(".");
+    // A shared suffix like gov.uk or com.au doesn't identify the publisher.
+    if (parts.length > 2 && /\.(ac|co|com|edu|gov|net|org)\.[a-z]{2}$/.test(host)) {
+      return parts.slice(-3).join(".");
+    }
     const core = parts.length >= 2 ? parts[parts.length - 2] : parts[0];
     if (!core) return host;
     if (core.length <= 2) return core.toUpperCase();

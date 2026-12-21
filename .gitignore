@@ -7,3 +7,8 @@ fonts/*.otf
 fonts/*.ttf
 fonts/*.woff
 fonts/*.woff2
+!fonts/google-sans-latin.woff2
+!fonts/roboto-latin.woff2
+
+# Public OAuth client registration for this installation
+.hooli-client-*

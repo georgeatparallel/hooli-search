@@ -1,6 +1,6 @@
 # Optional Custom Fonts
 
-Hooli Search defaults cleanly to your OS sans-serif stack (`-apple-system, BlinkMacSystemFont, sans-serif`) and automatically loads **PP Neue Montreal** if you install it locally.
+Hooli serves Google Sans and Roboto locally. The Latin variable fonts come from [Google Fonts](https://fonts.google.com/) under the SIL Open Font License. The license files are included alongside the fonts.
 
 ## Using PP Neue Montreal (Personal Use)
 
@@ -18,4 +18,4 @@ Then either:
    - `PPNeueMontreal-SemiboldItalic.otf`
    - `PPNeueMontreal-Extrabold.otf`
 
-To use any other font family, edit `--font` in `styles.css`.
+To activate your custom font, edit `--font` in `styles.css`.

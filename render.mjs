@@ -70,6 +70,7 @@ function stripMarkdownNoise(raw) {
     .replace(/__([^_]+)__/g, "$1")
     .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1$2")
     .replace(/(?:^|\s)#{1,6}\s+/g, " ")
+    .replace(/^>+\s*/gm, "")
     .replace(/^[-*•]\s+/gm, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -180,7 +181,7 @@ function renderPagination({ query, tab = "web", page = 1, totalPages = null, kno
 
   const maxShown = totalPages
     ? totalPages
-    : Math.max(page, knownPages) + (hasNext ? 1 : 0);
+    : Math.max(knownPages, page + (hasNext ? 1 : 0));
 
   const nums = [];
   for (let p = 1; p <= maxShown; p++) {
@@ -199,7 +200,36 @@ function renderPagination({ query, tab = "web", page = 1, totalPages = null, kno
 </nav>`;
 }
 
-const ANON_FOOTER = `<footer class="anon-footer">All MCP traffic is anonymized and runs without API keys, cookies, or account credentials.</footer>`;
+const SEARCH_FOOTER = `<footer class="anon-footer">Search powered by Parallel</footer>`;
+
+function accountControl({ signedIn, organization, localUrl } = {}) {
+  const lifetime = process.platform === "darwin"
+    ? "macOS Keychain keeps you signed in across restarts. Sign in again after 30 days of inactivity."
+    : "You stay signed in until the server restarts or after 30 days of inactivity.";
+  const title = signedIn ? "Parallel account" : "Sign in with Parallel";
+  const message = signedIn
+    ? "Parallel searches and AI Mode web tools use your account. Sign out to return to anonymous search."
+    : "Get higher rate limits and up to 20 images per request. Parallel charges your account for searches and AI Mode web tools after any included free usage.";
+  return `
+    <button class="account-button" type="button" aria-haspopup="dialog" aria-label="${title}" title="${title}" data-signed-in="${!!signedIn}">
+      ${PARALLEL_ICON}<span>${title}</span>
+    </button>
+    <dialog class="account-dialog" aria-labelledby="account-title" aria-describedby="account-details">
+      ${PARALLEL_ICON}
+      <h2 id="account-title">${title}</h2>
+      ${organization ? `<strong>${escapeHtml(organization)}</strong>` : ""}
+      <p id="account-details">${message}</p>
+      ${!signedIn && !localUrl ? `<p>${lifetime}</p>` : ""}
+      ${localUrl ? "<p>To sign in, open Hooli at its local address.</p>" : ""}
+      <p role="alert" hidden></p>
+      <div class="account-actions">
+        <form method="dialog"><button type="submit" autofocus>${signedIn ? "Close" : "Cancel"}</button></form>
+        ${localUrl
+          ? `<a class="account-action" href="${escapeHtml(localUrl)}">Open local Hooli</a>`
+          : `<button type="button" class="account-action" data-action="${signedIn ? "logout" : "login"}">${signedIn ? "Sign out" : "Continue to Parallel"}</button>`}
+      </div>
+    </dialog>`;
+}
 
 export function vendorIcon() {
   return "/favicon.png?v=3";
@@ -207,7 +237,6 @@ export function vendorIcon() {
 
 export function documentStart({ title, icon = "/favicon.png?v=3", bodyClass = "" }) {
   const safe = escapeHtml(title);
-  const js = JSON.stringify(title ?? "");
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -215,7 +244,7 @@ export function documentStart({ title, icon = "/favicon.png?v=3", bodyClass = ""
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>${safe}</title>
-  <script>document.title=${js}</script>
+  <link rel="preload" href="/fonts/google-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" href="${escapeHtml(icon)}">
   <link rel="stylesheet" href="/styles.css">
 </head>
@@ -223,16 +252,21 @@ export function documentStart({ title, icon = "/favicon.png?v=3", bodyClass = ""
 `;
 }
 
-export function documentEnd(body, script = "") {
-  return `${body}
-<script>${GLOBAL_UI_SCRIPT}</script>
-${script ? `<script>${script}</script>` : ""}
-</body>
-</html>`;
+export function renderSearchStart(query, tab, accountUI) {
+  const status = tab === "images" ? "Finding images…" : tab === "ai" ? "Opening AI Mode…" : "Searching…";
+  return documentStart({ title: query, bodyClass: "page-" + tab }) + renderTopbar({ query, tab, accountUI }) + `
+<script>${GLOBAL_UI_SCRIPT}${KEYBOARD_SCRIPT}</script>
+<div class="search-loading" role="status">
+  <span>${status}</span>
+  <div class="placeholder-lines" aria-hidden="true"><i></i><i></i><i></i></div>
+</div>`;
 }
 
-function pageShell({ title, body, script = "", icon = "/favicon.png?v=3" }) {
-  return documentStart({ title, icon }) + documentEnd(body, script);
+export function documentEnd(body, script = "") {
+  return `${body}
+<script>${script}</script>
+</body>
+</html>`;
 }
 
 const FIELD_X = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4.25 4.25l7.5 7.5M11.75 4.25l-7.5 7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
@@ -257,11 +291,15 @@ const SIDEBAR_ICON = `<svg viewBox="0 0 16 16" width="17" height="17" aria-hidde
 
 const SPARKLE_ICON = `<svg class="sparkle-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1.5L9.55 6.45L14.5 8L9.55 9.55L8 14.5L6.45 9.55L1.5 8L6.45 6.45L8 1.5Z" fill="currentColor"/></svg>`;
 
+const SEND_BUTTON = `<button type="submit" class="ai-send" aria-label="Send follow-up" title="Send follow-up">
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</button>`;
+
 function searchFieldButtons(filled) {
-  return `<button type="button" class="search-clear" aria-label="Clear search"${filled ? "" : " hidden"}>${FIELD_X}</button><button class="search-submit" type="submit"${filled ? " hidden" : ""}>Search</button>`;
+  return `<button type="button" class="search-clear" aria-label="Clear search"${filled ? "" : " hidden"}>${FIELD_X}</button><button class="search-submit" type="submit" aria-label="Search" title="Search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5" stroke-linecap="round"/></svg></button>`;
 }
 
-function renderTopbar({ query = "", tab = "web" }) {
+function renderTopbar({ query = "", tab = "web", accountUI }) {
   const qEnc = encodeURIComponent(query);
   const isAi = tab === "ai";
   const isImages = tab === "images";
@@ -273,12 +311,13 @@ function renderTopbar({ query = "", tab = "web" }) {
     <div class="search-row">
       <a class="logo-link" href="/" aria-label="Hooli"><img class="mark" src="/brand/hooli.png" alt="Hooli"></a>
       <form class="search-form" action="/search" method="GET">
-        <input id="q" class="search-input" type="text" inputmode="search" name="q" value="${escapeHtml(query)}" placeholder="Search" autocomplete="off" spellcheck="false">
+        <input id="q" class="search-input" aria-label="Search" type="text" inputmode="search" name="q" value="${escapeHtml(query)}" placeholder="Search" autocomplete="off" spellcheck="false">
         ${isImages ? '<input type="hidden" name="t" value="images">' : ""}
         ${isAi ? '<input type="hidden" name="t" value="ai">' : ""}
         ${searchFieldButtons(Boolean(query))}
       </form>
       <div class="tools">
+        ${accountControl(accountUI)}
         <div class="menu">
           <button type="button" class="hamburger" aria-label="Menu" aria-haspopup="true" aria-expanded="false">
             <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
@@ -303,16 +342,17 @@ function renderTopbar({ query = "", tab = "web" }) {
     ${query ? `
     <nav class="mode-bar" aria-label="Search views">
       <button type="button" class="ai-sidebar-toggle" id="ai-sidebar-toggle" aria-label="Recent chats" title="Recent chats" aria-expanded="false" aria-controls="ai-history-drawer">${SIDEBAR_ICON}</button>
-      <a class="mode-tab mode-tab-ai${isAi ? " active" : ""}" href="/search?q=${qEnc}&t=ai">${SPARKLE_ICON}<span>AI Mode</span></a>
-      <a class="mode-tab${isSearch ? " active" : ""}" href="/search?q=${qEnc}">Search</a>
-      <a class="mode-tab${isImages ? " active" : ""}" href="/search?q=${qEnc}&t=images">Images</a>
+      <a class="mode-tab mode-tab-ai${isAi ? " active" : ""}"${isAi ? ' aria-current="page"' : ""} href="/search?q=${qEnc}&t=ai">${SPARKLE_ICON}<span>AI Mode</span></a>
+      <a class="mode-tab${isSearch ? " active" : ""}"${isSearch ? ' aria-current="page"' : ""} href="/search?q=${qEnc}">Search</a>
+      <a class="mode-tab${isImages ? " active" : ""}"${isImages ? ' aria-current="page"' : ""} href="/search?q=${qEnc}&t=images">Images</a>
     </nav>` : ""}
   </div>
 </header>${query ? `
 <div class="ai-history-backdrop" id="ai-history-backdrop" hidden></div>
-<aside class="ai-history-drawer" id="ai-history-drawer" aria-label="Recent chats" aria-hidden="true">
+<aside inert class="ai-history-drawer" id="ai-history-drawer" aria-label="Recent chats" aria-hidden="true">
   <div class="ai-history-head">
     <span class="ai-history-title">Recent <span class="ai-history-count" id="ai-history-count"></span></span>
+    <button type="button" class="ai-history-clear" id="ai-history-close" aria-label="Close recent chats">${FIELD_X}</button>
     <button type="button" class="ai-history-clear" id="ai-history-clear">Clear</button>
   </div>
   <div class="ai-history-list" id="ai-history-list"></div>
@@ -321,26 +361,93 @@ function renderTopbar({ query = "", tab = "web" }) {
 
 const GLOBAL_UI_SCRIPT = `
 (() => {
+  const account = document.querySelector(".account-button");
+  const dialog = document.querySelector(".account-dialog");
+  const action = dialog.querySelector("button.account-action");
+  account.addEventListener("click", () => dialog.showModal());
+  const notice = document.getElementById("account-notice");
+  if (notice && location.hash) {
+    const messages = {
+      "#login-storage-error": "Couldn’t save your sign-in. Check access to macOS Keychain and try again.",
+      "#login-error": "Sign-in failed or expired. Please try again.",
+      "#login-canceled": "Sign-in canceled.",
+      "#logout-storage-error": "Signed out of this browser. Hooli couldn’t clear Keychain. Revoke access in Parallel’s connected apps.",
+      "#revocation-error": "Signed out locally. Parallel couldn’t confirm revocation. Check your connected apps.",
+      "#signed-out": "Signed out. Searches are anonymous again.",
+      "#signed-in": "Signed in with Parallel. Searches now use your account.",
+    };
+    const key = location.hash;
+    if (messages[key]) {
+      history.replaceState(null, "", "/");
+      if ((key === "#signed-in" && account.dataset.signedIn === "false") ||
+          (key === "#signed-out" && account.dataset.signedIn === "true")) {
+        notice.textContent = "Reload Hooli to check your sign-in status.";
+      } else {
+        notice.textContent = messages[key];
+      }
+      notice.hidden = false;
+      if (key === "#signed-in" || key === "#signed-out") setTimeout(() => { notice.hidden = true; }, 6000);
+    }
+  }
+  action?.addEventListener("click", async () => {
+    const error = dialog.querySelector("[role=alert]");
+    const label = action.textContent;
+    error.hidden = true;
+    action.disabled = true;
+    action.textContent = action.dataset.action === "login" ? "Connecting…" : "Signing out…";
+    try {
+      const response = await fetch("/auth/" + action.dataset.action, {
+        method: "POST", headers: { "X-Hooli-Auth": "1" }, redirect: "error",
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      if (action.dataset.action === "logout") {
+        location.replace(result.next);
+      } else if (dialog.open) {
+        location.assign(result.next);
+      }
+    } catch (err) {
+      error.textContent = err.message || "Couldn’t reach Parallel. Please try again.";
+      error.hidden = false;
+    } finally {
+      action.disabled = false;
+      action.textContent = label;
+    }
+  });
   const menu = document.querySelector(".menu");
   const burger = document.querySelector(".hamburger");
   if (menu && burger) {
     const open = (value) => burger.setAttribute("aria-expanded", value ? "true" : "false");
-    menu.addEventListener("mouseenter", () => open(true));
-    menu.addEventListener("mouseleave", () => open(false));
-    menu.addEventListener("focusin", () => open(true));
-    menu.addEventListener("focusout", () => open(false));
+    burger.addEventListener("click", () => open(burger.getAttribute("aria-expanded") !== "true"));
+    document.addEventListener("click", (event) => {
+      if (!menu.contains(event.target)) open(false);
+    });
+    menu.addEventListener("focusout", (event) => {
+      if (!menu.contains(event.relatedTarget)) open(false);
+    });
+    menu.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        open(false);
+        burger.focus();
+      }
+    });
   }
   document.querySelectorAll(".search-form").forEach((form) => {
     const input = form.querySelector(".search-input");
     const clear = form.querySelector(".search-clear");
-    const submit = form.querySelector(".search-submit");
-    if (!input || !clear || !submit) return;
+    if (!input || !clear) return;
+    form.addEventListener("submit", (event) => {
+      input.value = input.value.trim();
+      if (!input.value) {
+        event.preventDefault();
+        input.focus();
+      }
+    });
     let lastCleared = null;
     let canRedoClear = false;
     const sync = () => {
       const filled = input.value.trim().length > 0;
       clear.hidden = !filled;
-      submit.hidden = filled;
     };
     input.addEventListener("input", () => {
       if (input.value !== "") {
@@ -480,13 +587,20 @@ const GLOBAL_UI_SCRIPT = `
       }
     };
     const setOpen = (open) => {
+      historyDrawer.inert = !open;
       historyDrawer.classList.toggle("is-open", open);
       historyDrawer.setAttribute("aria-hidden", open ? "false" : "true");
       sidebarToggle.setAttribute("aria-expanded", open ? "true" : "false");
       sidebarToggle.classList.toggle("is-open", open);
       if (historyBackdrop) historyBackdrop.hidden = !open;
-      if (open) renderHistory();
+      if (open) {
+        renderHistory();
+        historyDrawer.querySelector("a, button:not([hidden])")?.focus();
+      } else {
+        sidebarToggle.focus();
+      }
     };
+    document.getElementById("ai-history-close").addEventListener("click", () => setOpen(false));
     sidebarToggle.addEventListener("click", () => setOpen(!historyDrawer.classList.contains("is-open")));
     if (historyBackdrop) historyBackdrop.addEventListener("click", () => setOpen(false));
     if (historyClear) historyClear.addEventListener("click", () => { clearAll(); renderHistory(); });
@@ -499,7 +613,7 @@ const GLOBAL_UI_SCRIPT = `
 `;
 
 const HYDRATE_META_SCRIPT = `
-(() => {
+function hydrateMeta(root) {
   const wireImg = (img, hideParent) => {
     if (!img) return;
     const onLoad = () => {
@@ -512,15 +626,15 @@ const HYDRATE_META_SCRIPT = `
     };
     img.addEventListener("load", onLoad, { once: true });
     img.addEventListener("error", onErr, { once: true });
-    if (img.complete) {
+    if (img.hasAttribute("src") && img.complete) {
       if (img.naturalWidth > 0) onLoad();
       else onErr();
     }
   };
-  document.querySelectorAll(".favicon-img").forEach((img) => wireImg(img, false));
-  document.querySelectorAll(".result-thumb").forEach((img) => wireImg(img, true));
+  root.querySelectorAll(".favicon-img").forEach((img) => wireImg(img, false));
+  root.querySelectorAll(".result-thumb").forEach((img) => wireImg(img, true));
 
-  const pending = [...document.querySelectorAll("[data-hydrate-url]")];
+  const pending = [...root.querySelectorAll("[data-hydrate-url]")];
   if (!pending.length) return;
   const params = new URLSearchParams();
   pending.forEach((el) => params.append("u", el.getAttribute("data-hydrate-url")));
@@ -564,10 +678,55 @@ const HYDRATE_META_SCRIPT = `
       }
     })
     .catch(() => {});
-})();
+}
+hydrateMeta(document);
 `;
 
-const AI_MARKDOWN_JS = `
+const AI_MARKDOWN_JS = String.raw`
+  // Paint complete words together and keep finished blocks mounted as new text arrives.
+  const answerStream = (element, getSources) => {
+    element.setAttribute("aria-busy", "true");
+    const template = document.createElement("template");
+    let timer;
+    let pending = "";
+    const paint = (text) => {
+      template.innerHTML = renderMd(text, getSources());
+      const next = template.content;
+      let current = element.firstChild;
+      while (current && current.isEqualNode(next.firstChild)) {
+        current = current.nextSibling;
+        next.firstChild.remove();
+      }
+      while (current) {
+        const obsolete = current;
+        current = current.nextSibling;
+        obsolete.remove();
+      }
+      element.append(next);
+    };
+    return {
+      update(text) {
+        pending = text;
+        if (timer) return;
+        timer = setTimeout(() => {
+          timer = null;
+          const visible = pending
+            .replace(/\[[^\]\n]*$|\]\(https?:[^)\n]*$/, "")
+            .replace(/(?:^|\s)\S{1,40}$/, "")
+            .trimEnd();
+          if (!visible) return;
+          const unfinishedBold = visible.split("**").length % 2 === 0;
+          paint(unfinishedBold ? visible + "**" : visible);
+        }, 70);
+      },
+      finish(text) {
+        clearTimeout(timer);
+        if (text) paint(text);
+        element.setAttribute("aria-busy", "false");
+      },
+    };
+  };
+` + `
   const esc = (s) => String(s ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -581,7 +740,71 @@ const AI_MARKDOWN_JS = `
     } catch { return null; }
   };
 
+  const renderTurnSources = (asideEl, listEl, items) => {
+    if (!asideEl || !listEl) return;
+    if (!items || !items.length) {
+      asideEl.hidden = true;
+      listEl.innerHTML = "";
+      return;
+    }
+    asideEl.hidden = false;
+    const cardsHtml = items.map((s) => {
+      const href = safeUrl(s.url) || "#";
+      const letter = (s.siteName || s.host || "•")[0].toUpperCase();
+      const thumb = s.imageUrl
+        ? '<img class="ai-source-thumb" src="' + esc(s.imageUrl) + '" alt="" loading="lazy" onerror="this.remove()">'
+        : "";
+      return (
+        '<a class="ai-source-card" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' +
+          '<div class="ai-source-body">' +
+            '<div class="ai-source-top">' +
+              '<span class="result-favicon ai-source-fav">' +
+                '<span class="favicon-letter">' + esc(letter) + "</span>" +
+                (s.faviconUrl ? '<img class="favicon-img is-loaded" src="' + esc(s.faviconUrl) + '" alt="" loading="lazy" width="14" height="14" onerror="this.remove()">' : "") +
+              "</span>" +
+              '<span class="ai-source-site">' + esc(s.siteName || s.host) + "</span>" +
+            "</div>" +
+            '<div class="ai-source-title">' + esc(s.title) + "</div>" +
+            (s.snippet ? '<div class="ai-source-snip">' + esc(s.snippet) + "</div>" : "") +
+          "</div>" +
+          thumb +
+        "</a>"
+      );
+    }).join("");
+    listEl.innerHTML = cardsHtml;
+    if (items.length <= 3) return;
+    const toggle = document.createElement("button");
+    toggle.className = "ai-sources-toggle";
+    toggle.type = "button";
+    const setExpanded = (expanded) => {
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.textContent = expanded ? "Show fewer sources" : "Show all " + items.length + " sources";
+      asideEl.scrollTop = 0;
+    };
+    setExpanded(false);
+    toggle.addEventListener("click", () => setExpanded(toggle.getAttribute("aria-expanded") !== "true"));
+    listEl.append(toggle);
+  };
+
+  const renderFavStack = (el, items) => {
+    if (!el) return;
+    const list = (items || []).filter(Boolean);
+    if (!list.length) { el.innerHTML = ""; return; }
+    const shown = list.slice(0, 3);
+    const imgs = shown.map((s) => {
+      const letter = (s.siteName || s.host || "•")[0].toUpperCase();
+      const icon = s.faviconUrl
+        ? '<img src="' + esc(s.faviconUrl) + '" alt="" loading="lazy" onerror="this.remove()">'
+        : "";
+      return '<span class="ai-fav-dot">' + esc(letter) + icon + '</span>';
+    }).join("");
+    const extra = list.length > 3 ? '<span class="ai-fav-extra">+' + (list.length - 3) + "</span>" : "";
+    el.innerHTML = imgs + extra;
+  };
+
   const renderInline = (line, sources) => {
+    // Keep sentence punctuation next to the text, ahead of citation chips.
+    line = line.replace(/\\s*((?:\\[\\d+(?:,\\s*\\d+)*\\]\\s*)+)([.,;!?])/g, "$2 $1");
     const codes = [];
     let out = esc(line).replace(/\`([^\`]+)\`/g, (_, c) => {
       const i = codes.push("<code>" + c + "</code>") - 1;
@@ -600,7 +823,8 @@ const AI_MARKDOWN_JS = `
       const primary = found[0];
       const href = safeUrl(primary.url);
       if (!href) return m;
-      const name = (primary.siteName || primary.host || "").slice(0, 22);
+      const site = primary.siteName || primary.host || "";
+      const name = site.length > 20 ? primary.host || site : site;
       const extra = found.length > 1 ? '<span class="cite-more">+' + (found.length - 1) + "</span>" : "";
       const fav = primary.faviconUrl
         ? '<img class="cite-fav" src="' + esc(primary.faviconUrl) + '" alt="" width="12" height="12" onerror="this.remove()">'
@@ -670,7 +894,7 @@ const AI_MARKDOWN_JS = `
         const aligns = parseAligns(lines[i + 1]);
         const headHtml = headers.map((cell, ci) => {
           const al = aligns[ci] || "left";
-          return '<th style="text-align:' + al + '">' + renderInline(cell, sources) + "</th>";
+          return '<th class="align-' + al + '">' + renderInline(cell, sources) + "</th>";
         }).join("");
         const bodyRows = [];
         i += 2;
@@ -680,7 +904,7 @@ const AI_MARKDOWN_JS = `
           const cells = splitTableRow(rt);
           const rowHtml = headers.map((_, ci) => {
             const al = aligns[ci] || "left";
-            return '<td style="text-align:' + al + '">' + renderInline(cells[ci] ?? "", sources) + "</td>";
+            return '<td class="align-' + al + '">' + renderInline(cells[ci] ?? "", sources) + "</td>";
           }).join("");
           bodyRows.push("<tr>" + rowHtml + "</tr>");
           i++;
@@ -825,7 +1049,7 @@ const KEYBOARD_SCRIPT = `
 document.addEventListener("keydown", (e) => {
   if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
     const tag = (document.activeElement && document.activeElement.tagName) || "";
-    if (tag !== "INPUT" && tag !== "TEXTAREA") {
+    if (!document.querySelector("dialog[open]") && !["INPUT", "TEXTAREA", "SELECT"].includes(tag)) {
       e.preventDefault();
       const input = document.getElementById("q");
       if (input) { input.focus(); input.select(); }
@@ -833,33 +1057,32 @@ document.addEventListener("keydown", (e) => {
   }
 });`;
 
-export function renderHomePage({ port }) {
+export function renderHomePage(accountUI = {}) {
   const body = `
+<div class="home-account">${accountControl(accountUI)}</div>
+<div id="account-notice" role="status" hidden></div>
 <main class="home-wrap">
   <div class="home-card">
     <a class="logo-link home-logo" href="/" aria-label="Hooli"><img class="home-mark" src="/brand/hooli.png" alt="Hooli"></a>
     <form class="search-form home-form" action="/search" method="GET">
-      <input id="q" class="search-input" type="text" inputmode="search" name="q" placeholder="Search the web…" autofocus autocomplete="off" spellcheck="false">
+      <input id="q" class="search-input" aria-label="Search" type="text" inputmode="search" name="q" placeholder="Search the web…" autofocus autocomplete="off" spellcheck="false">
       ${searchFieldButtons(false)}
     </form>
-    <div class="home-hints">
-      <span>Anonymous MCP results as a search engine.</span>
-    </div>
+
   </div>
 </main>`;
-  return pageShell({ title: "Hooli", body, script: KEYBOARD_SCRIPT });
+  return documentStart({ title: "Hooli" }) + documentEnd(body, GLOBAL_UI_SCRIPT + KEYBOARD_SCRIPT);
 }
 
 export function renderSingleSearchPage({ query, data, error }) {
   const engine = "parallel";
-  const topbar = renderTopbar({ query, tab: "web" });
 
   let contentHtml = "";
   if (error) {
     contentHtml = `
 <div class="error-box">
   <strong>Parallel search couldn't complete</strong>
-  <p>${escapeHtml(error)}</p>
+  <p>${escapeHtml(error)}</p><button class="ai-see-more" onclick="location.reload()">Try again</button>
 </div>`;
   } else {
     const results = data?.results || [];
@@ -872,10 +1095,6 @@ export function renderSingleSearchPage({ query, data, error }) {
     <span class="vendor" aria-label="${vendorName}">${mark}</span>
     <span class="meta-dot">·</span>
     <span>${results.length} result${results.length === 1 ? "" : "s"}</span>
-    <span class="meta-dot">·</span>
-    <span>${data.elapsedMs} ms</span>
-    <span class="meta-dot">·</span>
-    <span>${data.cached ? "cached" : "not cached"}</span>
     ${page > 1 ? `<span class="meta-dot">·</span><span>Page ${page}</span>` : ""}
   </span>
 </div>`;
@@ -903,17 +1122,17 @@ export function renderSingleSearchPage({ query, data, error }) {
       <div class="ai-overview-head">
         ${SPARKLE_ICON}
         <span class="ai-overview-label">AI Overview</span>
-        <span class="ai-overview-meta" id="ai-overview-meta">Generating…</span>
+        <span class="ai-overview-meta" id="ai-overview-meta" role="status">Reading sources…</span>
         <a class="ai-overview-open" href="${aiModeHref}">Open in AI Mode</a>
       </div>
       <div class="ai-overview-wrap" id="ai-overview-wrap">
-        <div class="ai-overview-body ai-answer" id="ai-overview-body">
-          <p class="ai-thinking">Synthesizing answer from results…</p>
+        <div aria-busy="true" class="ai-overview-body ai-answer" id="ai-overview-body">
+          <div class="placeholder-lines" aria-hidden="true"><i></i><i></i><i></i></div>
         </div>
         <div class="ai-overview-fade" aria-hidden="true"></div>
       </div>
       <div class="ai-overview-expand-row" id="ai-overview-expand-row" hidden>
-        <button type="button" class="ai-see-more" id="ai-overview-expand">Show more</button>
+        <button type="button" class="ai-see-more" id="ai-overview-expand" aria-controls="ai-overview-wrap" aria-expanded="false">Show more</button>
       </div>
       <div class="ai-turn-actions" id="ai-overview-actions" hidden>
         <button type="button" class="ai-action-btn" id="ai-overview-copy" aria-label="Copy answer" title="Copy">${COPY_ICON}</button>
@@ -924,6 +1143,7 @@ export function renderSingleSearchPage({ query, data, error }) {
         <div class="ai-att-preview" id="ai-overview-att-preview" hidden></div>
         <textarea class="ai-followup-input" id="ai-overview-input" rows="1" placeholder="Ask anything" aria-label="Ask a follow-up in AI Mode"></textarea>
         <div class="ai-composer-bar">
+          ${SEND_BUTTON}
           <input type="file" id="ai-overview-file-input" multiple hidden>
           <button type="button" class="ai-attach-btn" id="ai-overview-attach-btn" title="Add images or files" aria-label="Add images or files">${PLUS_ICON}</button>
         </div>
@@ -969,7 +1189,7 @@ export function renderSingleSearchPage({ query, data, error }) {
   const FILE_SVG = ${JSON.stringify(FILE_ICON)};
   const PENDING_ATTS_KEY = "hooli.ai.pendingAtts";
   const MODEL_KEY = "hooli.ai.model";
-  const query = ${JSON.stringify(query)};
+  const query = ${JSON.stringify(query).replace(/</g, "\\u003c")};
   const engine = ${JSON.stringify(engine)};
   const aiModeHref = ${JSON.stringify(`/search?q=${encodeURIComponent(query)}&t=ai`)};
 
@@ -1054,21 +1274,6 @@ export function renderSingleSearchPage({ query, data, error }) {
   let currentAnswer = "";
   let currentSources = [];
 
-  const renderFavStack = (el, items) => {
-    if (!el) return;
-    const list = (items || []).filter(Boolean);
-    if (!list.length) { el.innerHTML = ""; return; }
-    const shown = list.slice(0, 3);
-    const imgs = shown.map((s) => {
-      const letter = (s.siteName || s.host || "•")[0].toUpperCase();
-      return '<span class="ai-fav-dot">' +
-        (s.faviconUrl ? '<img src="' + esc(s.faviconUrl) + '" alt="" width="16" height="16" onerror="this.remove()">' : '<span>' + esc(letter) + '</span>') +
-      '</span>';
-    }).join("");
-    const extra = list.length > 3 ? '<span class="ai-fav-extra">+' + (list.length - 3) + "</span>" : "";
-    el.innerHTML = imgs + extra;
-  };
-
   const flashBtn = (btn, origSvg) => {
     btn.innerHTML = CHECK_SVG;
     setTimeout(() => { btn.innerHTML = origSvg; }, 1400);
@@ -1096,66 +1301,21 @@ export function renderSingleSearchPage({ query, data, error }) {
     });
   }
 
-  let expanded = false;
   const syncClamp = () => {
-    if (!wrapEl || expanded) return;
-    const clamped = wrapEl.scrollHeight > wrapEl.clientHeight + 8;
+    const expanded = wrapEl.classList.contains("is-expanded");
+    const clamped = !expanded && wrapEl.scrollHeight > wrapEl.clientHeight + 2;
     wrapEl.classList.toggle("is-clamped", clamped);
-    if (expandRow) expandRow.hidden = !clamped;
+    expandRow.hidden = !expanded && !clamped;
   };
-  if (expandBtn && wrapEl) {
-    expandBtn.addEventListener("click", () => {
-      expanded = true;
-      wrapEl.classList.remove("is-clamped");
-      wrapEl.classList.add("is-expanded");
-      if (expandRow) expandRow.hidden = true;
-    });
-  }
-
-  let showAllSources = false;
-  const renderOverviewSources = (items) => {
-    if (!sourcesBox || !sourcesList) return;
-    if (!items || !items.length) {
-      sourcesBox.hidden = true;
-      return;
-    }
-    sourcesBox.hidden = false;
-    const visible = showAllSources ? items : items.slice(0, 3);
-    const cardsHtml = visible.map((s) => {
-      const href = safeUrl(s.url) || "#";
-      const letter = (s.siteName || s.host || "•")[0].toUpperCase();
-      const thumb = s.imageUrl
-        ? '<img class="ai-source-thumb" src="' + esc(s.imageUrl) + '" alt="" loading="lazy" onerror="this.remove()">'
-        : "";
-      return (
-        '<a class="ai-source-card" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' +
-          '<div class="ai-source-body">' +
-            '<div class="ai-source-top">' +
-              '<span class="result-favicon ai-source-fav">' +
-                '<span class="favicon-letter">' + esc(letter) + "</span>" +
-                (s.faviconUrl ? '<img class="favicon-img is-loaded" src="' + esc(s.faviconUrl) + '" alt="" width="14" height="14" onerror="this.remove()">' : "") +
-              "</span>" +
-              '<span class="ai-source-site">' + esc(s.siteName || s.host) + "</span>" +
-            "</div>" +
-            '<div class="ai-source-title">' + esc(s.title) + "</div>" +
-            (s.snippet ? '<div class="ai-source-snip">' + esc(s.snippet) + "</div>" : "") +
-          "</div>" +
-          thumb +
-        "</a>"
-      );
-    }).join("");
-    const toggleHtml = items.length > 3
-      ? '<button type="button" class="ai-sources-toggle" id="ai-overview-sources-toggle">' + (showAllSources ? "Show less" : "Show all") + "</button>"
-      : "";
-    sourcesList.innerHTML = cardsHtml + toggleHtml;
-    const btn = document.getElementById("ai-overview-sources-toggle");
-    if (btn) {
-      btn.addEventListener("click", () => {
-        showAllSources = !showAllSources;
-        renderOverviewSources(items);
-      });
-    }
-  };
+  new ResizeObserver(syncClamp).observe(bodyEl);
+  window.addEventListener("resize", syncClamp);
+  expandBtn.addEventListener("click", () => {
+    const expanded = wrapEl.classList.toggle("is-expanded");
+    expandBtn.setAttribute("aria-expanded", String(expanded));
+    expandBtn.textContent = expanded ? "Show less" : "Show more";
+    syncClamp();
+    if (!expanded && box.getBoundingClientRect().top < 0) box.scrollIntoView();
+  });
 
   if (followForm && followInput) {
     followInput.addEventListener("input", () => {
@@ -1163,7 +1323,7 @@ export function renderSingleSearchPage({ query, data, error }) {
       followInput.style.height = Math.min(followInput.scrollHeight, 120) + "px";
     });
     followInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         followForm.requestSubmit();
       }
@@ -1187,7 +1347,7 @@ export function renderSingleSearchPage({ query, data, error }) {
       const next = followInput.value.trim();
       const hasAtts = ovPendingAtts.length > 0;
       if (!next && !hasAtts) {
-        window.location.href = aiModeHref;
+        followInput.focus();
         return;
       }
       if (hasAtts) {
@@ -1208,7 +1368,8 @@ export function renderSingleSearchPage({ query, data, error }) {
     currentAnswer = first.answer;
     currentSources = srcs;
     bodyEl.innerHTML = renderMd(first.answer, srcs);
-    renderOverviewSources(srcs);
+    bodyEl.setAttribute("aria-busy", "false");
+    renderTurnSources(sourcesBox, sourcesList, srcs);
     renderFavStack(favsEl, srcs);
     if (actionsBar) actionsBar.hidden = false;
     syncClamp();
@@ -1222,20 +1383,20 @@ export function renderSingleSearchPage({ query, data, error }) {
 
   let rawAnswer = "";
   let sources = [];
-  let modelUsed = "";
-  let elapsedMs = 0;
+  const stream = answerStream(bodyEl, () => sources);
+  let completed = false;
 
   let savedModel = "";
   try { savedModel = localStorage.getItem(MODEL_KEY) || ""; } catch {}
 
   const controller = new AbortController();
-  window.addEventListener("pagehide", () => controller.abort());
+  window.addEventListener("pagehide", (event) => { if (!event.persisted) controller.abort(); });
 
   (async () => {
     try {
       const resp = await fetch("/api/ai/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Hooli-Signed-In": document.querySelector(".account-button").dataset.signedIn },
         signal: controller.signal,
         body: JSON.stringify({ query, history: [], model: savedModel, engine, search: true, overview: true }),
       });
@@ -1263,16 +1424,19 @@ export function renderSingleSearchPage({ query, data, error }) {
           if (evtName === "sources") {
             sources = payload.items || [];
             currentSources = sources;
-            renderOverviewSources(sources);
+            renderTurnSources(sourcesBox, sourcesList, sources);
+            metaEl.textContent = "Writing overview…";
             renderFavStack(favsEl, sources);
           } else if (evtName === "delta") {
             rawAnswer += payload.text || "";
             currentAnswer = rawAnswer;
-            bodyEl.innerHTML = renderMd(rawAnswer, sources);
-            syncClamp();
+            stream.update(rawAnswer);
           } else if (evtName === "done") {
-            modelUsed = payload.model || savedModel;
-            elapsedMs = payload.elapsedMs || 0;
+            if (!rawAnswer.trim()) throw new Error("Empty overview");
+            stream.finish(rawAnswer);
+            completed = true;
+            const modelUsed = payload.model || savedModel;
+            const elapsedMs = payload.elapsedMs || 0;
             const shortModel = String(modelUsed).split("/").pop();
             const foot = shortModel + " · " + (elapsedMs / 1000).toFixed(1) + "s";
             if (metaEl) metaEl.textContent = foot;
@@ -1296,57 +1460,58 @@ export function renderSingleSearchPage({ query, data, error }) {
           }
         }
       }
+      if (!completed) throw new Error("Incomplete overview");
     } catch (err) {
-      if (err.name !== "AbortError") box.remove();
+      stream.finish(rawAnswer);
+      metaEl.textContent = "Overview interrupted";
+      if (err.name === "AbortError") return;
+      if (!rawAnswer.trim()) {
+        bodyEl.textContent = "The overview couldn’t load. Web results are available below.";
+      }
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "ai-see-more";
+      retry.textContent = "Retry overview";
+      retry.addEventListener("click", () => location.reload());
+      wrapEl.after(retry);
     }
   })();
 })();`
     : "";
 
   const body = `
-${topbar}
 <main class="container">
   ${contentHtml}
 </main>
-${ANON_FOOTER}`;
+${SEARCH_FOOTER}`;
 
-  return { body, script: KEYBOARD_SCRIPT + HYDRATE_META_SCRIPT + overviewScript, title: query, icon: vendorIcon() };
+  return { body, script: HYDRATE_META_SCRIPT + overviewScript, title: query, icon: vendorIcon() };
 }
 
-export function renderImagesPage({ query, data, error }) {
-  const topbar = renderTopbar({ query, tab: "images" });
+export function renderImagesPage({ query, data, error, signedIn = false }) {
 
   let contentHtml = "";
   if (error) {
-    contentHtml = `<div class="error-box"><strong>Image search failed</strong><p>${escapeHtml(error)}</p></div>`;
+    contentHtml = `<div class="error-box"><strong>Image search failed</strong><p>${escapeHtml(error)}</p><button class="ai-see-more" onclick="location.reload()">Try again</button></div>`;
   } else {
     const items = data?.results || [];
     const page = data?.page || 1;
-    const pagination = renderPagination({
-      query,
-      tab: "images",
-      view: "single",
-      engine: "parallel",
-      page,
-      totalPages: null,
-      knownPages: data?.knownPages ?? page,
-      hasNext: Boolean(data?.hasNext),
-    });
+    const imagePage = (p) => "/search?t=images&q=" + encodeURIComponent(query) + "&page=" + p;
+    const more = data.hasNext
+      ? `<a class="ai-see-more" id="more-images" href="${imagePage(page + 1)}">Show more images</a>`
+      : "";
 
     contentHtml = `
 <div class="stats-row">
   <span class="stats-meta">
     <span class="vendor" aria-label="Parallel">${PARALLEL_LOGO}</span>
     <span class="meta-dot">·</span>
-    <span>${items.length} image${items.length === 1 ? "" : "s"}</span>
-    <span class="meta-dot">·</span>
-    <span>${data.elapsedMs} ms</span>
-    <span class="meta-dot">·</span>
-    <span>${data.cached ? "cached" : "not cached"}</span>
+    <span id="image-count">${items.length} image${items.length === 1 ? "" : "s"}</span>
     ${page > 1 ? `<span class="meta-dot">·</span><span>Page ${page}</span>` : ""}
   </span>
 </div>
-<section class="image-grid">
+${page > 1 ? `<a class="page-link" href="${imagePage(page - 1)}">Previous images</a>` : ""}
+<section class="image-grid" data-page="${page}" data-auto-load="${page === 1 && !signedIn}">
   ${items.map((img) => {
     const pageHref = safeHref(img.sourcePageUrl) || "";
     const imgSrc = safeHref(img.imageUrl) || "";
@@ -1358,7 +1523,7 @@ export function renderImagesPage({ query, data, error }) {
     const needsHydrate = !meta && pageHref;
     return `
   <button type="button" class="image-card"${needsHydrate ? ` data-hydrate-url="${escapeHtml(pageHref)}"` : ""} data-title="${escapeHtml(img.title)}" data-page="${escapeHtml(pageHref)}" data-image="${escapeHtml(imgSrc)}" data-host="${escapeHtml(host)}" data-width="${escapeHtml(img.width || "")}" data-height="${escapeHtml(img.height || "")}">
-    <img class="image-thumb" src="${escapeHtml(imgSrc)}" alt="" loading="lazy" referrerpolicy="no-referrer">
+    <img class="image-thumb" ${img.width > 0 && img.height > 0 ? `width="${Number(img.width)}" height="${Number(img.height)}"` : ""} src="${escapeHtml(imgSrc)}" alt="" loading="lazy" referrerpolicy="no-referrer">
     <div class="image-caption">
       <div class="image-title">${escapeHtml(img.title)}</div>
       <div class="image-source">
@@ -1372,9 +1537,14 @@ export function renderImagesPage({ query, data, error }) {
   </button>`;
   }).join("\n")}
 </section>
-${pagination}
-<dialog class="image-popup" id="image-popup">
+<div class="image-more">
+  <span role="status" id="image-status">${items.length ? "" : "No more images found."}</span>
+  ${more}
+</div>
+<dialog class="image-popup" id="image-popup" aria-labelledby="image-popup-title">
   <div class="image-popup-bar">
+    <button class="icon-btn" type="button" id="previous-image" aria-label="Previous image">←</button>
+    <button class="icon-btn" type="button" id="next-image" aria-label="Next image">→</button>
     <form method="dialog"><button class="image-popup-close" type="submit" aria-label="Close">${POPUP_X}</button></form>
   </div>
   <div class="image-popup-frame"><img id="image-popup-img" alt="" referrerpolicy="no-referrer"></div>
@@ -1388,13 +1558,12 @@ ${pagination}
   }
 
   const body = `
-${topbar}
 <main class="container-wide">
   ${contentHtml}
 </main>
-${ANON_FOOTER}`;
+${SEARCH_FOOTER}`;
 
-  return { body, script: KEYBOARD_SCRIPT + HYDRATE_META_SCRIPT + IMAGE_POPUP_SCRIPT, title: query, icon: vendorIcon() };
+  return { body, script: HYDRATE_META_SCRIPT + IMAGE_POPUP_SCRIPT, title: query, icon: vendorIcon() };
 }
 
 const IMAGE_POPUP_SCRIPT = `
@@ -1406,27 +1575,99 @@ const IMAGE_POPUP_SCRIPT = `
   const page = document.getElementById("image-popup-page");
   const file = document.getElementById("image-popup-file");
   const size = document.getElementById("image-popup-size");
-  document.querySelectorAll(".image-card").forEach((card) => {
-    const thumb = card.querySelector(".image-thumb");
-    if (thumb) {
-      thumb.addEventListener("error", () => card.remove(), { once: true });
+  const gallery = document.querySelector(".image-grid");
+  const more = document.getElementById("more-images");
+  const status = document.getElementById("image-status");
+  const count = document.getElementById("image-count");
+  const cards = () => [...document.querySelectorAll(".image-card")];
+  const seen = new Set(cards().map((card) => card.dataset.image));
+  let selected;
+  const updateCount = () => {
+    const n = cards().length;
+    count.textContent = n + (n === 1 ? " image" : " images");
+    if (!n) status.textContent = "No images available. Try a different search.";
+  };
+  const wireImages = (grid) => {
+    for (const card of grid.querySelectorAll(".image-card")) {
+      const thumb = card.querySelector(".image-thumb");
+      const failed = () => {
+        card.remove();
+        updateCount();
+      };
+      if (thumb.complete && !thumb.naturalWidth) failed();
+      else thumb.addEventListener("error", failed, { once: true });
+      card.addEventListener("click", () => show(card));
     }
-    card.addEventListener("click", () => {
-      const image = card.dataset.image || "";
-      const source = card.dataset.page || image;
-      picture.src = image;
-      picture.alt = card.dataset.title || "";
-      title.textContent = card.dataset.title || "Image";
-      page.href = source;
-      page.textContent = card.dataset.host || source;
-      file.href = image;
-      file.textContent = image;
-      const dims = card.dataset.width && card.dataset.height ? card.dataset.width + " × " + card.dataset.height : "";
-      size.textContent = dims;
-      size.hidden = !dims;
-      dialog.showModal();
-    });
+  };
+  const show = (card) => {
+    selected = card;
+    const image = card.dataset.image;
+    const source = card.dataset.page || image;
+    picture.src = image;
+    picture.alt = card.dataset.title || "";
+    title.textContent = card.dataset.title || "Image";
+    page.href = source;
+    page.textContent = card.dataset.host || source;
+    file.href = image;
+    file.textContent = "Open original";
+    size.hidden = !card.dataset.width || !card.dataset.height;
+    size.textContent = card.dataset.width + " × " + card.dataset.height;
+    if (!dialog.open) dialog.showModal();
+  };
+  const step = (direction) => {
+    const list = cards();
+    if (list.length) show(list[(list.indexOf(selected) + direction + list.length) % list.length]);
+  };
+  document.getElementById("previous-image").onclick = () => step(-1);
+  document.getElementById("next-image").onclick = () => step(1);
+  dialog.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowLeft") step(-1);
+    if (event.key === "ArrowRight") step(1);
   });
+  wireImages(gallery);
+  const loadMore = async () => {
+    if (more.hidden) return;
+    more.hidden = true;
+    status.textContent = "Loading more images…";
+    try {
+      const response = await fetch(more.href, {
+        headers: { "X-Hooli-Signed-In": document.querySelector(".account-button").dataset.signedIn },
+      });
+      if (!response.ok) throw new Error();
+      const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+      const grid = doc.querySelector(".image-grid");
+      if (!grid) throw new Error();
+      for (const card of grid.querySelectorAll(".image-card")) {
+        if (seen.has(card.dataset.image)) card.remove();
+        else seen.add(card.dataset.image);
+      }
+      const next = doc.getElementById("more-images");
+      if (next) {
+        more.href = next.getAttribute("href");
+        more.hidden = false;
+        more.textContent = "Show more images";
+      }
+      status.textContent = grid.childElementCount ? "" : "No more images found.";
+      if (grid.childElementCount) {
+        status.parentElement.before(grid);
+        hydrateMeta(grid);
+        wireImages(grid);
+        updateCount();
+      }
+    } catch {
+      status.textContent = "Couldn’t load more images.";
+      more.textContent = "Try again";
+      more.hidden = false;
+    }
+  };
+  if (more) {
+    more.addEventListener("click", (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      loadMore();
+    });
+    if (gallery.dataset.autoLoad === "true") loadMore();
+  }
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) dialog.close();
   });
@@ -1451,7 +1692,6 @@ function renderModelOptions(models, defaultModel) {
 
 export function renderAiModePage({ query, harnessName = "pi", models = [], defaultModel = "", modelError = null }) {
   const engine = "parallel";
-  const topbar = renderTopbar({ query, tab: "ai" });
   const mark = PARALLEL_LOGO;
   const vendorName = "Parallel";
 
@@ -1459,10 +1699,9 @@ export function renderAiModePage({ query, harnessName = "pi", models = [], defau
     ? `<select id="ai-model" class="ai-model-select" aria-label="Model">${renderModelOptions(models, defaultModel)}</select>`
     : `<select id="ai-model" class="ai-model-select" aria-label="Model" disabled><option>No models found</option></select>`;
 
-  const aiFooter = `<footer class="anon-footer">All MCP traffic is anonymized and runs without API keys, cookies, or account credentials. AI Mode gives your local ${escapeHtml(harnessName)} harness only anonymous ${vendorName} web tools and Parallel image search (built-in shell/file tools disabled).</footer>`;
+  const aiFooter = `<footer class="anon-footer">AI Mode uses your local ${escapeHtml(harnessName)} harness and ${vendorName} web tools. Built-in shell and file tools are disabled.</footer>`;
 
   const body = `
-${topbar}
 <main class="container-wide ai-container">
   <div class="stats-row ai-bar">
     <span class="stats-meta">
@@ -1481,8 +1720,9 @@ ${topbar}
     <div class="ai-composer-shell">
       <form class="ai-composer" id="ai-composer">
         <div class="ai-att-preview" id="ai-att-preview" hidden></div>
-        <textarea id="ai-followup" class="ai-followup-input" rows="1" placeholder="Ask anything" autocomplete="off" spellcheck="true"></textarea>
+        <textarea aria-label="Ask a follow-up" id="ai-followup" class="ai-followup-input" rows="1" placeholder="Ask anything" autocomplete="off" spellcheck="true"></textarea>
         <div class="ai-composer-bar">
+          ${SEND_BUTTON}
           <input type="file" id="ai-file-input" multiple hidden>
           <button type="button" class="ai-attach-btn" id="ai-attach-btn" aria-label="Add images or files" title="Add images or files">${PLUS_ICON}</button>
           <button type="button" class="ai-stop-btn" id="ai-stop-btn" aria-label="Stop generating" title="Stop" hidden>${STOP_ICON}</button>
@@ -1510,9 +1750,9 @@ ${aiFooter}`;
     engine,
     defaultModel,
     modelError,
-  });
+  }).replace(/</g, "\\u003c");
 
-  const script = `${KEYBOARD_SCRIPT}
+  const script = `
 (() => {
   const cfg = ${config};
   const thread = document.getElementById("ai-thread");
@@ -1589,70 +1829,6 @@ ${aiFooter}`;
     });
   }
 
-  const renderTurnSources = (asideEl, listEl, items) => {
-    if (!asideEl || !listEl) return;
-    if (!items || !items.length) {
-      asideEl.hidden = true;
-      listEl.innerHTML = "";
-      return;
-    }
-    asideEl.hidden = false;
-    let expanded = false;
-    const draw = () => {
-      const visible = expanded ? items : items.slice(0, 3);
-      const cardsHtml = visible.map((s) => {
-        const href = safeUrl(s.url) || "#";
-        const letter = (s.siteName || s.host || "•")[0].toUpperCase();
-        const thumb = s.imageUrl
-          ? '<img class="ai-source-thumb" src="' + esc(s.imageUrl) + '" alt="" loading="lazy" onerror="this.remove()">'
-          : "";
-        return (
-          '<a class="ai-source-card" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' +
-            '<div class="ai-source-body">' +
-              '<div class="ai-source-top">' +
-                '<span class="result-favicon ai-source-fav">' +
-                  '<span class="favicon-letter">' + esc(letter) + "</span>" +
-                  (s.faviconUrl ? '<img class="favicon-img is-loaded" src="' + esc(s.faviconUrl) + '" alt="" width="14" height="14" onerror="this.remove()">' : "") +
-                "</span>" +
-                '<span class="ai-source-site">' + esc(s.siteName || s.host) + "</span>" +
-              "</div>" +
-              '<div class="ai-source-title">' + esc(s.title) + "</div>" +
-              (s.snippet ? '<div class="ai-source-snip">' + esc(s.snippet) + "</div>" : "") +
-            "</div>" +
-            thumb +
-          "</a>"
-        );
-      }).join("");
-      const toggleHtml = items.length > 3
-        ? '<button type="button" class="ai-sources-toggle">' + (expanded ? "Show less" : "Show all") + "</button>"
-        : "";
-      listEl.innerHTML = cardsHtml + toggleHtml;
-      const btn = listEl.querySelector(".ai-sources-toggle");
-      if (btn) {
-        btn.addEventListener("click", () => {
-          expanded = !expanded;
-          draw();
-        });
-      }
-    };
-    draw();
-  };
-
-  const renderFavStack = (el, items) => {
-    if (!el) return;
-    const list = (items || []).filter(Boolean);
-    if (!list.length) { el.innerHTML = ""; return; }
-    const shown = list.slice(0, 3);
-    const imgs = shown.map((s) => {
-      const letter = (s.siteName || s.host || "•")[0].toUpperCase();
-      return '<span class="ai-fav-dot">' +
-        (s.faviconUrl ? '<img src="' + esc(s.faviconUrl) + '" alt="" width="16" height="16" onerror="this.remove()">' : "<span>" + esc(letter) + "</span>") +
-      "</span>";
-    }).join("");
-    const extra = list.length > 3 ? '<span class="ai-fav-extra">+' + (list.length - 3) + "</span>" : "";
-    el.innerHTML = imgs + extra;
-  };
-
   const copyText = async (txt) => {
     try { await navigator.clipboard.writeText(txt); return true; } catch { return false; }
   };
@@ -1725,7 +1901,7 @@ ${aiFooter}`;
     page.href = source;
     page.textContent = im.host || source;
     file.href = image;
-    file.textContent = image;
+    file.textContent = "Open original";
     const dims = im.width && im.height ? im.width + " × " + im.height : "";
     size.textContent = dims;
     size.hidden = !dims;
@@ -1763,6 +1939,7 @@ ${aiFooter}`;
   const setBusy = (busy) => {
     if (!stopBtn) return;
     stopBtn.hidden = !busy;
+    composer.querySelector(".ai-send").hidden = busy;
   };
   if (stopBtn) {
     stopBtn.addEventListener("click", () => {
@@ -1859,7 +2036,7 @@ ${aiFooter}`;
   if (followupInput) {
     followupInput.addEventListener("input", autoGrow);
     followupInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         composer?.requestSubmit();
       }
@@ -1981,12 +2158,13 @@ ${aiFooter}`;
     thread.appendChild(turnEl);
     if (!isFirst) turnEl.scrollIntoView({ behavior: "smooth", block: "start" });
 
+    const stream = answerStream(ansEl, () => turnSources.length ? turnSources : activeSources);
     const chosenModel = modelSelect ? modelSelect.value : cfg.defaultModel;
 
     try {
       const resp = await fetch("/api/ai/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Hooli-Signed-In": document.querySelector(".account-button").dataset.signedIn },
         signal: controller.signal,
         body: JSON.stringify({
           query: question,
@@ -2053,17 +2231,22 @@ ${aiFooter}`;
             activeSources = turnSources;
             renderTurnSources(sideCol, sideList, turnSources);
             renderFavStack(favsEl, turnSources);
-            if (!isFirst) turnEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            if (!isFirst && turnEl.getBoundingClientRect().top > thread.getBoundingClientRect().top) {
+              turnEl.scrollIntoView({ block: "start" });
+            }
             if (statusEl) {
               statusEl.textContent = turnSources.length + " sources · " + payload.elapsedMs + " ms" + (payload.cached ? " · cached" : "");
             }
             if (!rawAnswer) ansEl.innerHTML = '<p class="ai-thinking">Synthesizing answer…</p>';
           } else if (evtName === "delta") {
             rawAnswer += payload.text || "";
-            ansEl.innerHTML = renderMd(rawAnswer, turnSources.length ? turnSources : activeSources);
+            stream.update(rawAnswer);
           } else if (evtName === "error") {
             throw new Error(payload.error || "AI Mode error");
           } else if (evtName === "done") {
+            if (!rawAnswer.trim() && !turnImages.length) throw new Error("No answer was returned. Please try again.");
+            stream.finish(rawAnswer);
+            if (!rawAnswer.trim()) ansEl.replaceChildren();
             const sec = ((payload.elapsedMs || 0) / 1000).toFixed(1) + "s";
             const shortModel = String(payload.model || chosenModel).split("/").pop();
             turnFoot = shortModel + " · " + sec;
@@ -2076,6 +2259,7 @@ ${aiFooter}`;
         }
       }
 
+      if (!turnFoot) throw new Error("The response was interrupted. Please try again.");
       if (rawAnswer.trim() || turnImages.length) {
         history.push({ role: "user", text: displayQ }, { role: "assistant", text: rawAnswer });
         savedTurns.push({
@@ -2089,13 +2273,17 @@ ${aiFooter}`;
         persist(chosenModel);
       }
     } catch (err) {
+      stream.finish(rawAnswer);
       if (err.name === "AbortError") {
+        if (!rawAnswer) ansEl.textContent = "";
         footEl.textContent = "Stopped";
         actionsBar.hidden = false;
       } else {
-        ansEl.innerHTML = '<div class="error-box"><strong>AI Mode could not complete</strong><p>' + esc(err.message || err) + "</p></div>";
+        if (!rawAnswer) ansEl.replaceChildren();
+        ansEl.insertAdjacentHTML("beforeend", '<div class="error-box"><strong>AI Mode could not complete</strong><p>' + esc(err.message || err) + "</p></div>");
       }
     } finally {
+      toolEl.hidden = true;
       if (activeAbort === controller) {
         activeAbort = null;
         setBusy(false);
@@ -2106,6 +2294,7 @@ ${aiFooter}`;
   if (composer && followupInput) {
     composer.addEventListener("submit", (e) => {
       e.preventDefault();
+      if (activeAbort) return;
       const nextQ = followupInput.value.trim();
       const atts = pendingAttachments.slice();
       if (!nextQ && !atts.length) return;
@@ -2150,8 +2339,12 @@ ${aiFooter}`;
     if (statusEl) {
       statusEl.textContent = activeSources.length + " sources · " + saved.turns.length + " turn" + (saved.turns.length === 1 ? "" : "s") + " saved";
     }
-    thread.scrollTop = thread.scrollHeight;
-    if (followupInput) followupInput.focus();
+    if (matchMedia("(max-width: 960px)").matches && saved.turns.length > 1) {
+      thread.lastElementChild?.scrollIntoView({ block: "start" });
+    } else {
+      thread.scrollTop = thread.scrollHeight;
+    }
+    if (followupInput && matchMedia("(pointer: fine)").matches) followupInput.focus({ preventScroll: true });
     return true;
   };
 

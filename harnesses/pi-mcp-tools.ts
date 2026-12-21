@@ -1,7 +1,6 @@
-// Anonymous Parallel MCP tools extension for Hooli's local Pi harness.
+// Parallel MCP tools extension for Hooli's local Pi harness.
 // Routes all web_search, web_fetch, and image_search calls back through Hooli's
-// local loopback server (sharing the RAM cache and running cookie-free,
-// unauthenticated Parallel MCP requests). Built-in coding/shell/file tools stay disabled.
+// local server, which owns the cache and any optional account session.
 
 import { Type } from "@earendil-works/pi-ai";
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -31,7 +30,7 @@ async function callLocalMcp(payload: Record<string, unknown>) {
 const webSearchTool = defineTool({
   name: "web_search",
   label: "Web Search (Parallel)",
-  description: "Run an anonymous web search using Parallel's free MCP. Use concise queries when you need fresh facts or follow-up information not already covered in <web_sources>.",
+  description: "Run a web search using Parallel MCP. Use concise queries when you need fresh facts or follow-up information not already covered in <web_sources>.",
   parameters: Type.Object({
     query: Type.String({ description: "Search query (concise keywords or natural-language question)" }),
   }),
@@ -70,7 +69,7 @@ const webSearchTool = defineTool({
 const webFetchTool = defineTool({
   name: "web_fetch",
   label: "Web Fetch (Parallel)",
-  description: "Extract clean page content from a public http/https URL using Parallel's free MCP when search excerpts are insufficient.",
+  description: "Extract clean page content from a public http/https URL using Parallel MCP when search excerpts are insufficient.",
   parameters: Type.Object({
     url: Type.String({ description: "Public http/https URL to read" }),
     objective: Type.Optional(Type.String({ description: "What specific information to extract from the page" })),
@@ -100,7 +99,7 @@ const webFetchTool = defineTool({
 const imageSearchTool = defineTool({
   name: "image_search",
   label: "Image Search (Parallel)",
-  description: "Search the web for images using Parallel's anonymous free image_search MCP. Use whenever the user asks for images, photos, pictures, or visual references. Returned images render inline automatically in the chat UI — do not paste raw image URLs into your reply.",
+  description: "Search the web for images using Parallel's image_search MCP. Use whenever the user asks for images, photos, pictures, or visual references. Returned images render inline automatically in the chat UI — do not paste raw image URLs into your reply.",
   parameters: Type.Object({
     query: Type.String({ description: "Concise image search query (e.g. 'golden retriever puppy', 'Tokyo Tower night')" }),
   }),
