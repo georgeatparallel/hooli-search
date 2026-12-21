@@ -843,7 +843,7 @@ export function renderHomePage({ port }) {
       ${searchFieldButtons(false)}
     </form>
     <div class="home-hints">
-      <span>Search Browser custom engine: <code>http://127.0.0.1:${escapeHtml(port)}/search?q=%s</code></span>
+      <span>Anonymous MCP results as a search engine.</span>
     </div>
   </div>
 </main>`;
